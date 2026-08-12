@@ -1,0 +1,8 @@
+# Copie para local.auto.tfvars e ajuste. O arquivo real não é versionado.
+#
+#   cp local.auto.tfvars.example local.auto.tfvars
+#
+# CIDRs autorizados a alcançar o endpoint público da API do cluster.
+# Use o seu IP público em /32 (descubra com: curl -s https://checkip.amazonaws.com).
+# Somente IPv4 — o EKS não aceita CIDR IPv6 neste campo.
+public_access_cidrs = ["203.0.113.10/32"]

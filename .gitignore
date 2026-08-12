@@ -104,3 +104,16 @@ node_modules/
 # .tern-port
 
 *.Identifier
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+.terraformrc
+terraform.rc
+# valores locais do operador (IP de acesso), fora do versionamento
+local.auto.tfvars
