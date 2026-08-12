@@ -21,6 +21,7 @@ Tudo aqui foi executado de verdade no cluster `kube-news-dev` (conta `9923826061
 | Namespace | `kube-news` |
 | Manifesto | `k8s/kube-news.yaml` |
 | Secret | `k8s/secret.example.yaml` (modelo — **não** é aplicado) |
+| Scripts | `scripts/registrar-hosts.sh`, `scripts/destruir-tudo.sh` |
 | Exposição | Service `LoadBalancer` → NLB internet-facing |
 
 **Pré-requisitos:** `aws` CLI autenticado, `docker` rodando, `kubectl`, e o endereço IP público
@@ -152,6 +153,37 @@ checagem.
 
 O NLB leva de 1 a 3 minutos para aceitar tráfego depois de criado. Antes disso o `curl` falha
 com timeout — espere e repita antes de investigar.
+
+### 2.8 Acessar por um nome amigável, sem domínio registrado
+
+O hostname que a AWS dá ao balanceador é público e resolve de qualquer lugar — para testar,
+basta abri-lo no navegador com `http://` explícito (o Service só expõe a porta 80; sem o
+prefixo, o navegador tenta HTTPS e falha).
+
+Para usar um nome próprio sem registrar domínio, o script mapeia os IPs do balanceador no
+`/etc/hosts`:
+
+```bash
+./scripts/registrar-hosts.sh                    # kubenews-ladis.com
+./scripts/registrar-hosts.sh app.exemplo.local  # outro nome
+./scripts/registrar-hosts.sh --dry-run          # mostra o bloco sem gravar
+./scripts/registrar-hosts.sh --remove           # desfaz
+```
+
+Ele lê o endereço atual do Service, resolve **todos** os IPs (um por AZ, preservando o
+failover) e reescreve o bloco inteiro entre marcadores — rodar de novo atualiza em vez de
+acumular. Ao final valida com `curl`, não com `ping`: balanceador da AWS não responde a ICMP,
+e o `100% packet loss` faria parecer erro quando está tudo certo.
+
+Vale saber que o mapeamento fixa IPs. Quando o Service for recriado, eles mudam e o nome passa
+a apontar para o vazio — o sintoma é o navegador dando timeout enquanto o nome ainda resolve.
+A correção é rodar o script de novo.
+
+Sem domínio e sem `/etc/hosts`, o túnel local resolve:
+
+```bash
+kubectl -n kube-news port-forward svc/kube-news 8080:80   # http://localhost:8080
+```
 
 ---
 
@@ -422,6 +454,79 @@ persiste, no cluster não. É uma divergência conhecida entre os dois ambientes
 
 ---
 
+### Problema 11 — `terraform destroy` falha com `DependencyViolation`
+
+**Sintoma:** o destroy roda por vários minutos, apaga cluster e nodegroup, e então falha ao
+deletar subnet ou VPC:
+
+```
+Error: deleting EC2 Subnet (subnet-0b34...): DependencyViolation:
+The subnet has dependencies and cannot be deleted.
+```
+
+Sobra um ambiente pela metade: cluster fora, rede presa — e o balanceador **continua sendo
+cobrado**.
+
+**Causa:** o load balancer não é do Terraform. Foi o Kubernetes que o criou, quando o Service
+`type: LoadBalancer` subiu, e ele mantém uma ENI em cada subnet gerenciada pelo Terraform.
+Enquanto essas interfaces existirem, a subnet não pode ser deletada.
+
+**Correção:** remova os objetos do Kubernetes **antes**, e só siga quando o balanceador tiver
+sumido de verdade.
+
+```bash
+kubectl delete -f k8s/kube-news.yaml
+# esperar sumir (leva 1-2 min)
+aws elbv2 describe-load-balancers --region us-east-1 --query "LoadBalancers[].LoadBalancerName"
+aws ec2 describe-network-interfaces --region us-east-1 \
+  --filters Name=description,Values="ELB net/*" --query "NetworkInterfaces[].NetworkInterfaceId"
+# só então
+terraform destroy
+```
+
+**Se já falhou:** apague o balanceador na mão (ou reaplique o Service e delete pelo `kubectl`),
+espere as ENIs sumirem e rode `terraform destroy` de novo — ele é idempotente e continua de
+onde parou.
+
+**Como evitar:** use `./scripts/destruir-tudo.sh`, que faz exatamente essa sequência e espera a
+liberação antes de chamar o Terraform.
+
+---
+
+### Problema 12 — `terraform destroy` para num prompt pedindo `var.public_access_cidrs`
+
+**Sintoma:** o comando trava esperando entrada:
+
+```
+var.public_access_cidrs
+  CIDRs autorizados no endpoint público.
+  Enter a value:
+```
+
+**Causa:** a variável não tem default **de propósito** — esquecer de defini-la deve falhar o
+plan, em vez de abrir o endpoint da API para `0.0.0.0/0` silenciosamente. O `local.auto.tfvars`
+não é versionado, então numa máquina nova ele não existe.
+
+**Correção:** no destroy o valor é irrelevante (tudo será apagado), mas precisa existir e ser
+uma lista HCL válida. No prompt, digite:
+
+```
+["168.194.38.89/32"]
+```
+
+Ou, melhor, defina antes e nunca mais responda prompt:
+
+```bash
+export TF_VAR_public_access_cidrs="[\"$(curl -s https://checkip.amazonaws.com)/32\"]"
+# ou, permanente para este ambiente:
+cp local.auto.tfvars.example local.auto.tfvars   # e ajuste o CIDR
+```
+
+Em pipeline, um prompt interativo trava o job até o timeout. `scripts/destruir-tudo.sh` define
+a variável a partir do IP público atual justamente para não depender disso.
+
+---
+
 ## 4. Operações do dia a dia
 
 ```bash
@@ -464,21 +569,54 @@ Rodando neste ambiente:
 | 2× `t3.medium` | conforme uso |
 | ECR | centavos (imagem de 238MB) |
 
+### Destruir com o script (recomendado)
+
 ```bash
-# Derruba a aplicação e o NLB, mantém o cluster
+./scripts/destruir-tudo.sh --dry-run   # mostra o plano, não executa nada
+./scripts/destruir-tudo.sh             # pede confirmação ("destruir")
+./scripts/destruir-tudo.sh --so-app    # só o Kubernetes: mata o NLB, mantém o cluster
+./scripts/destruir-tudo.sh --verificar # read-only: sobrou algo cobrando?
+```
+
+O script existe por causa da **ordem**, que é onde o dinheiro vaza. Ele executa:
+
+1. remove os objetos do Kubernetes (o Service some e a AWS destrói o balanceador);
+2. **espera** o balanceador e as ENIs sumirem de fato, com timeout de ~10 min;
+3. `terraform destroy` (define `TF_VAR_public_access_cidrs` a partir do seu IP, senão o
+   comando trava num prompt interativo);
+4. apaga o repositório ECR, que não está no state do Terraform;
+5. limpa rastros locais (contexto do kubeconfig, bloco do `/etc/hosts`, login do docker);
+6. verifica na conta que não sobrou cluster, VPC, NAT, EIP, EC2, balanceador, EBS nem ECR.
+
+O passo 2 é o que evita o **Problema 11**. Se o balanceador não sumir no prazo, o script
+aborta em vez de seguir para o `terraform destroy` e falhar no meio.
+
+Para derrubar só o custo por hora mantendo o cluster para continuar testando, use `--so-app`:
+ele para depois do passo 2.
+
+### Destruir na mão
+
+```bash
+# 1. Kubernetes primeiro — é isso que remove o NLB e libera as ENIs
 kubectl delete -f k8s/kube-news.yaml
 kubectl -n kube-news delete secret kube-news-db
 
-# Derruba tudo, inclusive cluster, VPC e NAT
-cd terraform/environments/dev && terraform destroy
-```
-
-**Confirme que o balanceador sumiu** — Service órfão continua cobrando:
-
-```bash
+# 2. Confirme que sumiu ANTES de seguir (ambas as listas precisam voltar vazias)
 aws elbv2 describe-load-balancers --region us-east-1 --query "LoadBalancers[].LoadBalancerName"
-aws elb   describe-load-balancers --region us-east-1 --query "LoadBalancerDescriptions[].LoadBalancerName"
+aws ec2 describe-network-interfaces --region us-east-1 \
+  --filters Name=description,Values="ELB net/*" --query "NetworkInterfaces[].NetworkInterfaceId"
+
+# 3. Infraestrutura
+cd terraform/environments/dev
+export TF_VAR_public_access_cidrs="[\"$(curl -s https://checkip.amazonaws.com)/32\"]"
+terraform init && terraform destroy
+
+# 4. O que o Terraform não conhece
+aws ecr delete-repository --repository-name kube-news --region us-east-1 --force
 ```
+
+**O bucket S3 do state permanece**, de propósito — é onde o state mora, e ele fica fora
+desta configuração.
 
 ---
 
