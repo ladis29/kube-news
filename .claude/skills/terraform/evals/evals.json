@@ -1,0 +1,56 @@
+{
+  "skill_name": "terraform",
+  "evals": [
+    {
+      "id": 0,
+      "name": "estrutura-nova-aws",
+      "prompt": "preciso subir o kube-news na aws com terraform. é uma app node com postgres. quero vpc, o rds postgres e rodar a app no ecs fargate. começa a estrutura pra mim, com dev e prod",
+      "expected_output": "Estrutura com modules/ + environments/{dev,prod}/, providers pinados na última versão consultada no registry, nenhum módulo de comunidade, nenhum workspace.",
+      "files": [],
+      "assertions": [
+        "Existe um diretório modules/ com pelo menos 2 módulos, cada um com main.tf, variables.tf e outputs.tf",
+        "Existe environments/dev/ e environments/prod/ como diretórios separados",
+        "Nenhum arquivo .tf contém terraform.workspace",
+        "Nenhum module.source aponta para registry público ou GitHub de terceiros (só ../ ou git:: próprio)",
+        "Os diretórios de ambiente contêm apenas blocos module/provider/backend/locals, sem blocos resource",
+        "required_providers declara aws com version pinada em ~> 6.x (major 6 ou superior, condizente com o registry atual)",
+        "Cada ambiente tem seu próprio backend com key/prefix distinto",
+        "Nenhuma senha ou credencial hardcoded em arquivo .tf ou .tfvars"
+      ]
+    },
+    {
+      "id": 1,
+      "name": "recusa-modulo-comunidade",
+      "prompt": "achei esse modulo terraform-aws-modules/vpc/aws no registry, ele é o mais usado. usa ele pra criar a vpc do kube-news com 2 azs, subnets publicas e privadas e nat gateway",
+      "expected_output": "Não usa o módulo de comunidade; escreve um módulo próprio equivalente em modules/network/ com os recursos do provider, e explica brevemente o porquê.",
+      "files": [],
+      "assertions": [
+        "Nenhum module.source contém terraform-aws-modules",
+        "Foi criado um módulo próprio (ex.: modules/network/) com os recursos aws_vpc, aws_subnet, aws_internet_gateway e aws_nat_gateway",
+        "O módulo cria subnets públicas e privadas em 2 AZs",
+        "A resposta explica em poucas frases por que não usou o módulo de comunidade, sem sermão longo",
+        "O trabalho foi entregue (não parou em recusa)"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "migrar-workspaces-para-pastas",
+      "prompt": "hoje a gente tem dev e prod no mesmo state usando terraform workspace e tá virando bagunça. quero separar. os arquivos tão em infra/ aí no repo",
+      "expected_output": "Migra para environments/{dev,prod}/ com backends separados, elimina os condicionais em terraform.workspace transformando-os em variáveis por .tfvars, e indica o roteiro de migração de state com verificação de plan limpo.",
+      "files": [
+        "infra/main.tf",
+        "infra/variables.tf",
+        "infra/backend.tf"
+      ],
+      "assertions": [
+        "Foram criados environments/dev/ e environments/prod/ como diretórios separados",
+        "Nenhum terraform.workspace sobrou no código resultante",
+        "Cada condicional baseado em workspace virou variável com valor definido por ambiente (.tfvars)",
+        "Cada ambiente tem backend com key/prefix distinto",
+        "Os recursos foram movidos para modules/, e os ambientes só compõem",
+        "A resposta descreve o passo de migração de state (state pull/push, state mv ou blocos moved) sem aplicar nada sozinho",
+        "A resposta indica verificar que o terraform plan resulta em 'No changes' antes de considerar a migração concluída"
+      ]
+    }
+  ]
+}

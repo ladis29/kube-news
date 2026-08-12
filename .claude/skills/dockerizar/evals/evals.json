@@ -1,0 +1,76 @@
+{
+  "skill_name": "dockerizar",
+  "evals": [
+    {
+      "id": 1,
+      "name": "flask-postgres",
+      "prompt": "Preciso rodar essa aplicação em containers. Cria a estrutura de Docker pra mim e garante que sobe funcionando.",
+      "fixture": "fixtures/flask-postgres",
+      "expected_output": "Dockerfile multi-stage em api/ (contexto de build é o subdiretório, não a raiz), .dockerignore ao lado dele, e docker-compose.yml com serviço da app + postgres com volume nomeado e healthcheck. Env vars PG_* iguais às lidas em api/app.py. Stack buildada, subida e validada nos endpoints /healthz, GET /tasks e POST /tasks.",
+      "assertions": [
+        "Dockerfile usa build multi-stage (mais de uma instrução FROM)",
+        "Imagem base fixada em versão específica (não usa latest nem tag ausente)",
+        "Estágio final roda como usuário não-root (instrução USER presente)",
+        "requirements.txt é copiado e instalado antes do código da aplicação (cache de camadas)",
+        "Dockerfile e .dockerignore ficam em api/, o diretório real do contexto de build",
+        ".dockerignore exclui artefatos Python (__pycache__/venv) e arquivos .env",
+        "compose declara serviço postgres com imagem fixada",
+        "compose dá volume nomeado ao postgres para persistência",
+        "compose define healthcheck no postgres e depends_on com condition: service_healthy",
+        "Env vars no compose usam exatamente os nomes lidos em app.py (PG_DATABASE, PG_USER, PG_PASSWORD, PG_HOST, PG_PORT) e PG_HOST aponta para o nome do serviço, não localhost",
+        "App exposta na porta host indicada no enunciado da execução (parametrizada por run para evitar colisão)",
+        "RELATORIO documenta build executado com sucesso",
+        "RELATORIO documenta containers atingindo estado healthy",
+        "RELATORIO documenta exercício de funcionalidade real (POST /tasks e leitura de volta), não só healthcheck",
+        "RELATORIO documenta teste de persistência após restart do container da aplicação",
+        "RELATORIO documenta teardown/limpeza do ambiente ao final"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "go-stdlib",
+      "prompt": "Preciso rodar essa aplicação em containers. Cria a estrutura de Docker pra mim e garante que sobe funcionando.",
+      "fixture": "fixtures/go-stdlib",
+      "expected_output": "Dockerfile multi-stage compilando o binário Go e estágio final mínimo (scratch/distroless/alpine) com usuário não-root. Compose com apenas o serviço da aplicação — este projeto NÃO tem dependência externa, então inventar um banco é erro. Validado em /ping, GET /notes e POST /notes.",
+      "assertions": [
+        "Dockerfile usa build multi-stage (compilação separada do runtime)",
+        "Estágio final é uma imagem mínima (scratch, distroless, alpine ou equivalente), sem toolchain Go",
+        "Imagem base fixada em versão específica (não usa latest)",
+        "Estágio final roda como usuário não-root",
+        "Não inventa serviços de dependência (sem postgres/mysql/redis/mongo no compose), pois a aplicação não depende de nenhum",
+        ".dockerignore criado na raiz do projeto (contexto de build correto)",
+        "App exposta na porta host indicada no enunciado da execução (parametrizada por run para evitar colisão)",
+        "RELATORIO documenta build executado com sucesso",
+        "RELATORIO documenta container subindo e permanecendo estável/healthy",
+        "RELATORIO documenta exercício de funcionalidade real (POST /notes e leitura de volta), não só /ping",
+        "RELATORIO documenta teardown/limpeza do ambiente ao final"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "node-mongo",
+      "prompt": "Preciso rodar essa aplicação em containers. Cria a estrutura de Docker pra mim e garante que sobe funcionando.",
+      "fixture": "fixtures/node-mongo",
+      "expected_output": "Dockerfile multi-stage com npm ci --omit=dev (lockfile presente), usuário não-root node, .dockerignore excluindo node_modules, e compose com app + mongo com volume nomeado e healthcheck. Env vars MONGO_* iguais às lidas em index.js. Validado em /health, GET /products e POST /products, incluindo persistência.",
+      "assertions": [
+        "Dockerfile usa build multi-stage (mais de uma instrução FROM)",
+        "Instala apenas dependências de produção (npm ci --omit=dev ou equivalente), sem levar nodemon para a imagem final",
+        "Usa npm ci (instalação reprodutível via lockfile) em vez de npm install",
+        "Imagem base fixada em versão específica compatível com engines >=18",
+        "Estágio final roda como usuário não-root",
+        "package.json e lockfile copiados antes do código da aplicação (cache de camadas)",
+        ".dockerignore exclui node_modules",
+        "compose declara serviço mongodb com imagem fixada",
+        "compose dá volume nomeado ao mongodb para persistência",
+        "compose define healthcheck no mongodb e depends_on com condition: service_healthy",
+        "Env vars no compose usam exatamente os nomes lidos em index.js (MONGO_HOST, MONGO_PORT, MONGO_DB) e MONGO_HOST aponta para o nome do serviço, não localhost",
+        "App exposta na porta host indicada no enunciado da execução (parametrizada por run para evitar colisão)",
+        "RELATORIO documenta build executado com sucesso",
+        "RELATORIO documenta containers atingindo estado healthy",
+        "RELATORIO documenta exercício de funcionalidade real (POST /products e leitura de volta), não só healthcheck",
+        "RELATORIO documenta teste de persistência após restart do container da aplicação",
+        "RELATORIO documenta teardown/limpeza do ambiente ao final"
+      ]
+    }
+  ]
+}
