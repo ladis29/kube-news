@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Análise de custo — kube-news-dev</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  * { margin: 0; padding: 0; }
+  img, svg { display: block; max-width: 100%; }
+
+  :root {
+    --ground: #ffffff; --panel: #f5f7fa; --panel-2: #eef1f6;
+    --ink: #141922; --ink-soft: #4d5665; --ink-faint: #79828f;
+    --rule: #d9dfe8; --rule-strong: #b9c2cf;
+    --accent: #2f5da8; --accent-soft: #e6ecf7;
+    --ok: #1c6f52;  --ok-soft: #e0f0e8;
+    --warn: #8a6208; --warn-soft: #f7eed9;
+    --crit: #a8382a; --crit-soft: #f7e4e1;
+    --shadow: 0 1px 2px rgba(20,25,34,.06);
+
+    /* série categórica — validada (light, surface #f5f7fa): todos os checks PASS */
+    --s-compute: #2f5da8;
+    --s-plane:   #a5700a;
+    --s-rede:    #0f8a72;
+    --s-disco:   #8b3fa8;
+
+    --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #0f131a; --panel: #161c25; --panel-2: #1d242f;
+      --ink: #e3e8ef; --ink-soft: #a3adbb; --ink-faint: #78828f;
+      --rule: #28303c; --rule-strong: #3a4453;
+      --accent: #7ea6e8; --accent-soft: #1a2434;
+      --ok: #5fc39b;  --ok-soft: #14261f;
+      --warn: #d9ab53; --warn-soft: #2a2317;
+      --crit: #e88b7d; --crit-soft: #2d1a17;
+      --shadow: 0 1px 2px rgba(0,0,0,.4);
+      /* série categórica — validada (dark, surface #161c25): todos os checks PASS */
+      --s-compute: #5a8fd6;
+      --s-plane:   #b3821f;
+      --s-rede:    #2fa98c;
+      --s-disco:   #ab72cc;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --ground: #0f131a; --panel: #161c25; --panel-2: #1d242f;
+    --ink: #e3e8ef; --ink-soft: #a3adbb; --ink-faint: #78828f;
+    --rule: #28303c; --rule-strong: #3a4453;
+    --accent: #7ea6e8; --accent-soft: #1a2434;
+    --ok: #5fc39b;  --ok-soft: #14261f;
+    --warn: #d9ab53; --warn-soft: #2a2317;
+    --crit: #e88b7d; --crit-soft: #2d1a17;
+    --shadow: 0 1px 2px rgba(0,0,0,.4);
+    --s-compute: #5a8fd6;
+    --s-plane:   #b3821f;
+    --s-rede:    #2fa98c;
+    --s-disco:   #ab72cc;
+  }
+
+  body { background: var(--ground); color: var(--ink); font-family: var(--sans);
+         font-size: 16px; line-height: 1.6; -webkit-font-smoothing: antialiased; }
+
+  .wrap { max-width: 60rem; margin: 0 auto; padding: 3rem 1.5rem 5rem;
+          display: flex; flex-direction: column; gap: 3.25rem; }
+
+  .masthead { display: flex; flex-direction: column; gap: .75rem; }
+  .eyebrow { font-family: var(--mono); font-size: .75rem; letter-spacing: .14em;
+             text-transform: uppercase; color: var(--ink-faint); }
+  h1 { font-family: var(--mono); font-size: clamp(1.75rem, 4.5vw, 2.5rem); font-weight: 600;
+       letter-spacing: -.02em; line-height: 1.15; text-wrap: balance; }
+  .verdict { font-size: 1.0625rem; color: var(--ink-soft); max-width: 62ch; }
+  .verdict strong { color: var(--ink); font-weight: 600; }
+  .meta { font-family: var(--mono); font-size: .8125rem; color: var(--ink-faint);
+          display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; padding-top: .5rem;
+          border-top: 1px solid var(--rule); }
+  .siblings { font-family: var(--mono); font-size: .8125rem; }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+           gap: 1px; background: var(--rule); border: 1px solid var(--rule); box-shadow: var(--shadow); }
+  .tile { background: var(--panel); padding: 1rem 1.125rem; display: flex; flex-direction: column; gap: .3rem; }
+  .tile-label { font-family: var(--mono); font-size: .6875rem; letter-spacing: .1em;
+                text-transform: uppercase; color: var(--ink-faint); }
+  .tile-value { font-family: var(--mono); font-size: 1.5rem; font-weight: 600;
+                font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .tile-note { font-size: .8125rem; color: var(--ink-soft); }
+  .v-ok { color: var(--ok); } .v-warn { color: var(--warn); } .v-crit { color: var(--crit); }
+
+  section { display: flex; flex-direction: column; gap: 1.25rem; }
+  h2 { font-family: var(--mono); font-size: 1.0625rem; font-weight: 600; letter-spacing: .01em;
+       padding-bottom: .625rem; border-bottom: 2px solid var(--rule-strong);
+       display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+  h2 .count { font-size: .75rem; font-weight: 400; color: var(--ink-faint);
+              letter-spacing: .08em; text-transform: uppercase; }
+  h3 { font-size: .9375rem; font-weight: 600; font-family: var(--mono); }
+  p { max-width: 68ch; }
+  p + p { margin-top: .75rem; }
+
+  .scroll { overflow-x: auto; border: 1px solid var(--rule); box-shadow: var(--shadow); }
+  table { border-collapse: collapse; width: 100%; font-size: .875rem; }
+  th { background: var(--panel-2); font-family: var(--mono); font-size: .6875rem; letter-spacing: .09em;
+       text-transform: uppercase; color: var(--ink-soft); text-align: left; font-weight: 500;
+       padding: .625rem .875rem; white-space: nowrap; border-bottom: 1px solid var(--rule); }
+  th.num { text-align: right; }
+  td { padding: .625rem .875rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:nth-child(even) td { background: var(--panel); }
+  td.num, td.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td.num { text-align: right; }
+  tr.total td { font-weight: 600; border-top: 2px solid var(--rule-strong); background: var(--panel-2) !important; }
+
+  code { font-family: var(--mono); font-size: .875em; background: var(--panel-2);
+         padding: .1em .35em; border-radius: 2px; word-break: break-word; }
+
+  .chip { display: inline-block; font-family: var(--mono); font-size: .6875rem; letter-spacing: .06em;
+          text-transform: uppercase; padding: .15rem .45rem; border: 1px solid currentColor; white-space: nowrap; }
+  .chip-ok { color: var(--ok); background: var(--ok-soft); }
+  .chip-warn { color: var(--warn); background: var(--warn-soft); }
+  .chip-crit { color: var(--crit); background: var(--crit-soft); }
+  .chip-info { color: var(--accent); background: var(--accent-soft); }
+
+  /* ---------- gráfico de barras empilhadas ---------- */
+  figure { border: 1px solid var(--rule); background: var(--panel); box-shadow: var(--shadow);
+           padding: 1.25rem 1.25rem 1rem; display: flex; flex-direction: column; gap: 1rem; }
+  figcaption { font-size: .9375rem; font-weight: 600; }
+  .fig-sub { font-size: .8125rem; color: var(--ink-faint); margin-top: .2rem; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: .35rem 1.1rem; font-size: .8125rem; color: var(--ink-soft); }
+  .legend span { display: inline-flex; align-items: center; gap: .4rem; }
+  .swatch { width: .75rem; height: .75rem; flex: none; }
+
+  .chart { display: flex; flex-direction: column; gap: .875rem; }
+  .row { display: flex; flex-direction: column; gap: .3rem; }
+  .row-label { font-family: var(--mono); font-size: .8125rem; display: flex;
+               justify-content: space-between; align-items: baseline; gap: 1rem; }
+  .row-label .name { color: var(--ink); }
+  .row-label .value { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .row-label .delta { color: var(--ink-faint); font-weight: 400; }
+  .bar { display: flex; gap: 2px; height: 1.5rem; }
+  .seg { min-width: 2px; }
+  .seg:last-child { border-top-right-radius: 4px; border-bottom-right-radius: 4px; }
+  .seg-compute { background: var(--s-compute); }
+  .seg-plane   { background: var(--s-plane); }
+  .seg-rede    { background: var(--s-rede); }
+  .seg-disco   { background: var(--s-disco); }
+
+  .axis { display: flex; justify-content: space-between; font-family: var(--mono);
+          font-size: .6875rem; color: var(--ink-faint); border-top: 1px solid var(--rule);
+          padding-top: .35rem; font-variant-numeric: tabular-nums; }
+
+  ul.plain { padding-left: 1.1rem; display: flex; flex-direction: column; gap: .4rem;
+             color: var(--ink-soft); font-size: .9375rem; }
+  ul.plain li { max-width: 66ch; }
+
+  .callout { border-left: 3px solid var(--accent); background: var(--panel); padding: .875rem 1.125rem;
+             font-size: .9375rem; color: var(--ink-soft); }
+  .callout strong { color: var(--ink); }
+
+  .footnote { font-size: .8125rem; color: var(--ink-faint); max-width: 68ch; }
+  a { color: var(--accent); }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="masthead">
+    <div class="eyebrow">Análise de custo · Amazon EKS</div>
+    <h1>Custo do kube-news-dev</h1>
+    <p class="verdict">
+      A conta realizada em agosto é de <strong>US$ 0,36</strong> — porque o cluster vive poucas horas por dia.
+      Ligado 24×7, a mesma infraestrutura custaria <strong>US$ 190,78/mês</strong>, e 70% disso é cobrado por
+      hora independente de carga. <strong>A alavanca é o tempo ligado, não o tamanho da máquina</strong>:
+      destruir ao fim da sessão economiza mais que migrar para Fargate.
+    </p>
+    <div class="meta">
+      <span>us-east-1</span>
+      <span>conta 992382606185</span>
+      <span>consultado em 13/08/2026</span>
+      <span>on-demand, sem descontos de contrato</span>
+    </div>
+    <p class="siblings">Relatório irmão: <a href="analise-saude-cluster.html">análise de saúde do cluster</a></p>
+  </header>
+
+  <div class="tiles">
+    <div class="tile"><div class="tile-label">Realizado em agosto</div><div class="tile-value v-ok">$0,36</div><div class="tile-note">1 a 13/08, com impostos</div></div>
+    <div class="tile"><div class="tile-label">Run-rate 24×7</div><div class="tile-value">$190,78</div><div class="tile-note">por mês, 730 h</div></div>
+    <div class="tile"><div class="tile-label">Custo por hora</div><div class="tile-value">$0,2613</div><div class="tile-note">cluster ligado, ocioso</div></div>
+    <div class="tile"><div class="tile-label">Maior item</div><div class="tile-value">38%</div><div class="tile-note">EKS control plane, $73/mês</div></div>
+    <div class="tile"><div class="tile-label">Piso alcançável</div><div class="tile-value v-ok">$57,50</div><div class="tile-note">10 h × 22 dias, sem migrar</div></div>
+  </div>
+
+  <section>
+    <h2>Custo realizado</h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Período</th><th class="num">Custo</th><th>Observação</th></tr></thead>
+        <tbody>
+          <tr><td>1 a 13 de agosto</td><td class="num">US$ 0,363</td><td>inclui US$ 0,02 de imposto</td></tr>
+          <tr><td>12/08 (dia isolado)</td><td class="num">US$ 0,339</td><td>~1,46 h de control plane, 2 h de NAT e NLB</td></tr>
+          <tr><td>13/08 (hoje)</td><td class="num">US$ 0,000001</td><td>ainda não ingerido pelo Cost Explorer</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout">
+      <strong>O EC2 aparece zerado e isso não é isenção.</strong> As instâncias subiram hoje às 14:31 UTC e o
+      Cost Explorer tem atraso de aproximadamente 24 h — nenhuma hora de <code>BoxUsage:t3.medium</code> foi
+      faturada no mês até agora. É a única linha da projeção abaixo que vem da Price List API em vez da taxa
+      observada nesta conta.
+    </div>
+  </section>
+
+  <section>
+    <h2>Run-rate se ficar ligado 24×7 <span class="count">730 h/mês</span></h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Componente</th><th class="num">US$/mês</th><th class="num">%</th><th>Taxa unitária</th><th>Fonte</th></tr></thead>
+        <tbody>
+          <tr><td>EKS control plane</td><td class="num">73,00</td><td class="num">38,3</td><td class="mono">$0,10 / h</td><td><span class="chip chip-ok">observada</span></td></tr>
+          <tr><td>2× t3.medium on-demand</td><td class="num">60,74</td><td class="num">31,8</td><td class="mono">$0,0416 / h</td><td><span class="chip chip-warn">Price List</span></td></tr>
+          <tr><td>NAT gateway (hora)</td><td class="num">32,85</td><td class="num">17,2</td><td class="mono">$0,045 / h</td><td><span class="chip chip-ok">observada</span></td></tr>
+          <tr><td>NLB (hora)</td><td class="num">17,34</td><td class="num">9,1</td><td class="mono">$0,02375 / h</td><td><span class="chip chip-ok">observada</span></td></tr>
+          <tr><td>EIP do NAT</td><td class="num">3,65</td><td class="num">1,9</td><td class="mono">$0,005 / h</td><td><span class="chip chip-ok">observada</span></td></tr>
+          <tr><td>EBS gp3, 2 × 20 GiB</td><td class="num">3,20</td><td class="num">1,7</td><td class="mono">$0,08 / GB-mês</td><td><span class="chip chip-ok">observada</span></td></tr>
+          <tr><td>ECR, 0,103 GiB</td><td class="num">0,01</td><td class="num">0,0</td><td class="mono">$0,10 / GB-mês</td><td><span class="chip chip-ok">observada</span></td></tr>
+          <tr class="total"><td>Total, sem tráfego</td><td class="num">190,78</td><td class="num">100</td><td class="mono">$0,2613 / h</td><td></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="footnote">
+      Fora disso, o NAT cobra US$ 0,045 por GB processado — no dia 12 foram 0,83 GB (US$ 0,037), quase tudo
+      pull de imagem. O LCU do NLB está zerado no tráfego atual. Equivale a <strong>US$ 6,27 por dia</strong>
+      de cluster ligado.
+    </p>
+    <p class="footnote">
+      Duas correções em relação ao que se costuma assumir neste ambiente: os discos dos nós são
+      <strong>gp3</strong>, não gp2 (US$ 0,08/GB-mês, não 0,10), e o NLB nesta conta sai a
+      <strong>US$ 0,02375/h</strong>, acima dos US$ 0,0225 de tabela.
+    </p>
+  </section>
+
+  <section>
+    <h2>Comparação com Fargate</h2>
+
+    <figure>
+      <figcaption>Custo mensal por plataforma, decomposto
+        <div class="fig-sub">Mesma aplicação: 2 réplicas web + 1 Postgres, 24×7, us-east-1, on-demand</div>
+      </figcaption>
+
+      <div class="legend">
+        <span><span class="swatch seg-compute"></span> Compute</span>
+        <span><span class="swatch seg-plane"></span> Control plane</span>
+        <span><span class="swatch seg-rede"></span> Rede + LB</span>
+        <span><span class="swatch seg-disco"></span> Disco</span>
+      </div>
+
+      <div class="chart">
+        <div class="row">
+          <div class="row-label"><span class="name">EKS + node group (atual)</span><span class="value">US$ 190,78</span></div>
+          <div class="bar">
+            <div class="seg seg-compute" style="width:31.84%" title="Compute: US$ 60,74"></div>
+            <div class="seg seg-plane"   style="width:38.26%" title="Control plane: US$ 73,00"></div>
+            <div class="seg seg-rede"    style="width:28.23%" title="Rede + LB: US$ 53,85"></div>
+            <div class="seg seg-disco"   style="width:1.68%"  title="Disco: US$ 3,20"></div>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="row-label"><span class="name">EKS + Fargate</span><span class="value">US$ 173,52 <span class="delta">−9%</span></span></div>
+          <div class="bar">
+            <div class="seg seg-compute" style="width:24.46%" title="Compute: US$ 46,67"></div>
+            <div class="seg seg-plane"   style="width:38.26%" title="Control plane: US$ 73,00"></div>
+            <div class="seg seg-rede"    style="width:28.23%" title="Rede + LB: US$ 53,85"></div>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="row-label"><span class="name">ECS + Fargate (x86)</span><span class="value">US$ 82,50 <span class="delta">−57%</span></span></div>
+          <div class="bar">
+            <div class="seg seg-compute" style="width:15.02%" title="Compute: US$ 28,65"></div>
+            <div class="seg seg-rede"    style="width:28.23%" title="Rede + LB: US$ 53,85"></div>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="row-label"><span class="name">ECS + Fargate (Graviton)</span><span class="value">US$ 76,77 <span class="delta">−60%</span></span></div>
+          <div class="bar">
+            <div class="seg seg-compute" style="width:12.01%" title="Compute: US$ 22,92"></div>
+            <div class="seg seg-rede"    style="width:28.23%" title="Rede + LB: US$ 53,85"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="axis"><span>US$ 0</span><span>50</span><span>100</span><span>150</span><span>190,78</span></div>
+    </figure>
+
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr><th>Cenário</th><th class="num">Compute</th><th class="num">Control plane</th><th class="num">Rede + LB</th><th class="num">Disco</th><th class="num">Total</th><th class="num">vs. atual</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>EKS + node group (atual)</td><td class="num">60,74</td><td class="num">73,00</td><td class="num">53,85</td><td class="num">3,20</td><td class="num">190,78</td><td class="num">—</td></tr>
+          <tr><td>EKS + Fargate</td><td class="num">46,67</td><td class="num">73,00</td><td class="num">53,85</td><td class="num">0</td><td class="num">173,52</td><td class="num">−9%</td></tr>
+          <tr><td>ECS + Fargate (x86)</td><td class="num">28,65</td><td class="num">0</td><td class="num">53,85</td><td class="num">0</td><td class="num">82,50</td><td class="num">−57%</td></tr>
+          <tr><td>ECS + Fargate (Graviton)</td><td class="num">22,92</td><td class="num">0</td><td class="num">53,85</td><td class="num">0</td><td class="num">76,77</td><td class="num">−60%</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>
+      <strong>O EKS/Fargate economiza pouco porque não toca no maior item.</strong> Os US$ 73 do control plane
+      são cobrados igual, com ou sem Fargate — sozinhos já são mais que todo o compute do ECS. Trocar os nós
+      por Fargate devolve US$ 17/mês. A economia do ECS não vem do Fargate: vem de não pagar control plane.
+    </p>
+
+    <h3>Dimensionamento usado</h3>
+    <ul class="plain">
+      <li><strong>EKS/Fargate:</strong> cada pod ganha 256 Mi de overhead de kubelet e sobe para o tamanho
+        válido mais próximo — 5 pods × 0,25 vCPU (2 web, 1 Postgres, 2 CoreDNS). Os DaemonSets
+        <code>aws-node</code> e <code>kube-proxy</code> desaparecem, porque Fargate não roda DaemonSet;
+        o CoreDNS, ao contrário, passa a ser cobrado como pod.</li>
+      <li><strong>ECS/Fargate:</strong> 3 tasks × 0,25 vCPU, sem overhead de kubelet e sem CoreDNS
+        (descoberta de serviço via Cloud Map).</li>
+      <li><strong>Preços:</strong> US$ 0,04048/vCPU-h e US$ 0,004445/GB-h no x86; US$ 0,03238 e US$ 0,00356
+        no Graviton — que existe no ECS e não no EKS/Fargate.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>O que os números não mostram</h2>
+
+    <h3>Rede vira o maior item nos cenários Fargate</h3>
+    <p>
+      No ECS/Fargate os US$ 53,85 de NAT + EIP + NLB são 65% da conta, e o NAT sozinho (US$ 32,85) custa mais
+      que todo o compute (US$ 28,65). Depois de sair do EKS, o próximo alvo é a rede, não a máquina.
+    </p>
+
+    <h3>Persistência muda de preço e de natureza</h3>
+    <p>
+      Fargate não monta EBS. O Postgres precisaria de EFS a US$ 6,00/mês por 20 GiB (3,75× o gp3 atual, de
+      US$ 1,60) ou de RDS <code>db.t4g.micro</code> a US$ 11,68/mês mais storage. O RDS é a opção que
+      efetivamente resolve o achado crítico 03 do relatório de saúde — o banco sem volume.
+    </p>
+
+    <h3>ECS custa uma reescrita</h3>
+    <p>
+      Deployment, Service, probes, ConfigMap, Secret e initContainer viram task definition, service, health
+      check de target group, parâmetros do SSM e container dependency. É trabalho real, e abre mão do
+      Kubernetes — que, num repositório com módulo de EKS em Terraform, parece ser justamente o objetivo.
+    </p>
+  </section>
+
+  <section>
+    <h2>Recomendação</h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Cenário</th><th class="num">24×7</th><th class="num">10 h × 22 dias</th></tr></thead>
+        <tbody>
+          <tr><td>EKS + node group (atual)</td><td class="num">190,78</td><td class="num">57,50</td></tr>
+          <tr><td>EKS + Fargate</td><td class="num">173,52</td><td class="num">52,30</td></tr>
+          <tr><td>ECS + Fargate (x86)</td><td class="num">82,50</td><td class="num">24,87</td></tr>
+          <tr><td>ECS + Fargate (Graviton)</td><td class="num">76,77</td><td class="num">23,14</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>
+      <strong>Manter o EKS e destruir ao fim da sessão (US$ 57,50) sai mais barato que migrar para
+      ECS/Fargate e deixar ligado (US$ 82,50)</strong> — sem reescrever nada. As duas alavancas se somam, então
+      a ordem certa é: primeiro o <code>scripts/destruir-tudo.sh</code>, depois arquitetura, se ainda fizer
+      sentido. Os US$ 0,36 do mês mostram que esse hábito já está em prática.
+    </p>
+    <p>
+      Reserved Instance eu descartaria: comprometer 1 ano em nós de laboratório que vivem 2 h por dia
+      economiza 12% sobre um valor que não está sendo gasto. E se um dia isto virar carga real 24×7 sem
+      requisito de Kubernetes, o ECS/Fargate com Graviton a US$ 76,77 é o piso — aí vale reabrir a conversa.
+      Para o uso atual, EKS/Fargate é o pior dos três: paga control plane, perde DaemonSet e EBS, e devolve 9%.
+    </p>
+  </section>
+
+  <section>
+    <h2>Metodologia</h2>
+    <ul class="plain">
+      <li>Custo realizado via <code>ce get-cost-and-usage</code>, agrupado por <code>SERVICE</code> e por
+        <code>USAGE_TYPE</code>, excluindo <code>Credit</code> e <code>Refund</code>.</li>
+      <li>Taxas unitárias derivadas do que a AWS efetivamente cobrou nesta conta (custo ÷ quantidade no dia
+        12/08), e não de tabela — exceto EC2, ainda não faturado, que vem da Price List API.</li>
+      <li>Preços de Fargate, EFS e RDS consultados na Price List API em <code>us-east-1</code>.</li>
+      <li>Inventário confirmado por <code>DescribeVolumes</code>, <code>DescribeAddresses</code>,
+        <code>DescribeLoadBalancers</code>, <code>DescribeImages</code> e <code>DescribeInstances</code>.</li>
+      <li>Mês de 730 horas. Sem descontos de contrato, Savings Plans ou crédito promocional aplicados.</li>
+      <li>Toda aritmética executada em script, não estimada.</li>
+    </ul>
+    <p class="footnote">
+      Valores em dólar, on-demand, região us-east-1, sem impostos exceto onde indicado. Para orçamento
+      formal, confira no AWS Pricing Calculator — preço público não reflete acordos comerciais específicos.
+    </p>
+  </section>
+
+  <footer class="footnote">
+    Gerado em 13/08/2026 a partir de consulta read-only às APIs de Cost Explorer, Pricing, EC2, ECR, ELB e EKS.
+    A saúde desta mesma infraestrutura está em <a href="analise-saude-cluster.html">analise-saude-cluster.html</a>.
+  </footer>
+
+</div>
+</body>
+</html>

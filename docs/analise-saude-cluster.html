@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Análise de saúde — kube-news-dev</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  * { margin: 0; padding: 0; }
+  img, svg { display: block; max-width: 100%; }
+
+  :root {
+    --ground: #ffffff; --panel: #f5f7fa; --panel-2: #eef1f6;
+    --ink: #141922; --ink-soft: #4d5665; --ink-faint: #79828f;
+    --rule: #d9dfe8; --rule-strong: #b9c2cf;
+    --accent: #2f5da8; --accent-soft: #e6ecf7;
+    --ok: #1c6f52;  --ok-soft: #e0f0e8;
+    --warn: #8a6208; --warn-soft: #f7eed9;
+    --crit: #a8382a; --crit-soft: #f7e4e1;
+    --shadow: 0 1px 2px rgba(20,25,34,.06);
+    --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #0f131a; --panel: #161c25; --panel-2: #1d242f;
+      --ink: #e3e8ef; --ink-soft: #a3adbb; --ink-faint: #78828f;
+      --rule: #28303c; --rule-strong: #3a4453;
+      --accent: #7ea6e8; --accent-soft: #1a2434;
+      --ok: #5fc39b;  --ok-soft: #14261f;
+      --warn: #d9ab53; --warn-soft: #2a2317;
+      --crit: #e88b7d; --crit-soft: #2d1a17;
+      --shadow: 0 1px 2px rgba(0,0,0,.4);
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --ground: #0f131a; --panel: #161c25; --panel-2: #1d242f;
+    --ink: #e3e8ef; --ink-soft: #a3adbb; --ink-faint: #78828f;
+    --rule: #28303c; --rule-strong: #3a4453;
+    --accent: #7ea6e8; --accent-soft: #1a2434;
+    --ok: #5fc39b;  --ok-soft: #14261f;
+    --warn: #d9ab53; --warn-soft: #2a2317;
+    --crit: #e88b7d; --crit-soft: #2d1a17;
+    --shadow: 0 1px 2px rgba(0,0,0,.4);
+  }
+
+  body { background: var(--ground); color: var(--ink); font-family: var(--sans);
+         font-size: 16px; line-height: 1.6; -webkit-font-smoothing: antialiased; }
+
+  .wrap { max-width: 60rem; margin: 0 auto; padding: 3rem 1.5rem 5rem;
+          display: flex; flex-direction: column; gap: 3.25rem; }
+
+  .masthead { display: flex; flex-direction: column; gap: .75rem; }
+  .eyebrow { font-family: var(--mono); font-size: .75rem; letter-spacing: .14em;
+             text-transform: uppercase; color: var(--ink-faint); }
+  h1 { font-family: var(--mono); font-size: clamp(1.75rem, 4.5vw, 2.5rem); font-weight: 600;
+       letter-spacing: -.02em; line-height: 1.15; text-wrap: balance; }
+  .verdict { font-size: 1.0625rem; color: var(--ink-soft); max-width: 62ch; }
+  .verdict strong { color: var(--ink); font-weight: 600; }
+  .meta { font-family: var(--mono); font-size: .8125rem; color: var(--ink-faint);
+          display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; padding-top: .5rem;
+          border-top: 1px solid var(--rule); }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+           gap: 1px; background: var(--rule); border: 1px solid var(--rule); box-shadow: var(--shadow); }
+  .tile { background: var(--panel); padding: 1rem 1.125rem; display: flex; flex-direction: column; gap: .3rem; }
+  .tile-label { font-family: var(--mono); font-size: .6875rem; letter-spacing: .1em;
+                text-transform: uppercase; color: var(--ink-faint); }
+  .tile-value { font-family: var(--mono); font-size: 1.5rem; font-weight: 600;
+                font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .tile-note { font-size: .8125rem; color: var(--ink-soft); }
+  .v-ok { color: var(--ok); } .v-warn { color: var(--warn); } .v-crit { color: var(--crit); }
+
+  section { display: flex; flex-direction: column; gap: 1.25rem; }
+  h2 { font-family: var(--mono); font-size: 1.0625rem; font-weight: 600; letter-spacing: .01em;
+       padding-bottom: .625rem; border-bottom: 2px solid var(--rule-strong);
+       display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+  h2 .count { font-size: .75rem; font-weight: 400; color: var(--ink-faint);
+              letter-spacing: .08em; text-transform: uppercase; }
+  h3 { font-size: .9375rem; font-weight: 600; font-family: var(--mono); }
+  p { max-width: 68ch; }
+  p + p { margin-top: .75rem; }
+
+  .scroll { overflow-x: auto; border: 1px solid var(--rule); box-shadow: var(--shadow); }
+  table { border-collapse: collapse; width: 100%; font-size: .875rem; }
+  th { background: var(--panel-2); font-family: var(--mono); font-size: .6875rem; letter-spacing: .09em;
+       text-transform: uppercase; color: var(--ink-soft); text-align: left; font-weight: 500;
+       padding: .625rem .875rem; white-space: nowrap; border-bottom: 1px solid var(--rule); }
+  td { padding: .625rem .875rem; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:nth-child(even) td { background: var(--panel); }
+  td.num, td.mono, th.num { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td.num, th.num { text-align: right; }
+
+  code { font-family: var(--mono); font-size: .875em; background: var(--panel-2);
+         padding: .1em .35em; border-radius: 2px; word-break: break-word; }
+
+  .chip { display: inline-block; font-family: var(--mono); font-size: .6875rem; letter-spacing: .06em;
+          text-transform: uppercase; padding: .15rem .45rem; border: 1px solid currentColor; white-space: nowrap; }
+  .chip-ok { color: var(--ok); background: var(--ok-soft); }
+  .chip-warn { color: var(--warn); background: var(--warn-soft); }
+  .chip-crit { color: var(--crit); background: var(--crit-soft); }
+  .chip-info { color: var(--accent); background: var(--accent-soft); }
+
+  .findings { display: flex; flex-direction: column; gap: 1px; background: var(--rule);
+              border: 1px solid var(--rule); box-shadow: var(--shadow); }
+  .finding { background: var(--panel); padding: 1.125rem 1.25rem; display: grid;
+             grid-template-columns: 2.25rem 1fr; gap: .35rem 1rem; align-items: baseline; }
+  .finding-id { font-family: var(--mono); font-size: .8125rem; font-weight: 600;
+                color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+  .finding-head { display: flex; flex-wrap: wrap; gap: .5rem .75rem; align-items: baseline; }
+  .finding-body { grid-column: 2; color: var(--ink-soft); font-size: .9375rem; }
+  .finding-body p { max-width: 66ch; }
+  .evidence { grid-column: 2; font-family: var(--mono); font-size: .78125rem; color: var(--ink-faint);
+              border-left: 2px solid var(--rule-strong); padding-left: .75rem; margin-top: .35rem; overflow-x: auto; }
+
+  ol.fixes { display: flex; flex-direction: column; gap: 1px; background: var(--rule);
+             border: 1px solid var(--rule); box-shadow: var(--shadow); list-style: none; }
+  ol.fixes > li { background: var(--panel); padding: 1rem 1.25rem; display: flex; flex-direction: column; gap: .3rem; }
+  .fix-head { display: flex; flex-wrap: wrap; gap: .5rem .75rem; align-items: baseline; }
+  .fix-title { font-weight: 600; font-size: .9375rem; }
+  .fix-body { color: var(--ink-soft); font-size: .9375rem; }
+
+  .footnote { font-size: .8125rem; color: var(--ink-faint); max-width: 68ch; }
+  a { color: var(--accent); }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .siblings { font-family: var(--mono); font-size: .8125rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="masthead">
+    <div class="eyebrow">Análise de saúde · Amazon EKS</div>
+    <h1>Diagnóstico kube-news-dev</h1>
+    <p class="verdict">
+      O cluster está <strong>operacional e estável</strong>: control plane e node group ativos, dois nós
+      <code>Ready</code> sem pressão de recurso, e todos os workloads com as réplicas desejadas no ar.
+      O risco não está na infraestrutura — está na <strong>aplicação exposta na borda</strong>, onde três
+      defeitos permitem que um único request derrube uma réplica e que os dados sejam perdidos num restart.
+    </p>
+    <div class="meta">
+      <span>us-east-1</span>
+      <span>conta 992382606185</span>
+      <span>EKS 1.36 · eks.9</span>
+      <span>coletado em 13/08/2026, 15:13 UTC</span>
+    </div>
+    <p class="siblings">Relatório irmão: <a href="analise-custo.html">análise de custo</a></p>
+  </header>
+
+  <div class="tiles">
+    <div class="tile"><div class="tile-label">Nós</div><div class="tile-value v-ok">2/2</div><div class="tile-note">Ready, sem pressão</div></div>
+    <div class="tile"><div class="tile-label">Workloads</div><div class="tile-value v-ok">5/5</div><div class="tile-note">Réplicas desejadas no ar</div></div>
+    <div class="tile"><div class="tile-label">Restarts 30&nbsp;min</div><div class="tile-value v-warn">2</div><div class="tile-note">Mesmo pod, mesma causa</div></div>
+    <div class="tile"><div class="tile-label">CPU reservada</div><div class="tile-value">21%</div><div class="tile-note">800m de 3860m</div></div>
+    <div class="tile"><div class="tile-label">Achados</div><div class="tile-value v-crit">11</div><div class="tile-note">3 críticos, 5 médios, 3 baixos</div></div>
+  </div>
+
+  <section>
+    <h2>Inventário de infraestrutura</h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Camada</th><th>Recurso</th><th>Configuração</th><th>Estado</th></tr></thead>
+        <tbody>
+          <tr><td>Control plane</td><td class="mono">kube-news-dev</td>
+              <td>Kubernetes 1.36, plataforma eks.9. Endpoint público <em>e</em> privado; acesso público restrito a <code>168.194.38.89/32</code>. Auth <code>API_AND_CONFIG_MAP</code>.</td>
+              <td><span class="chip chip-ok">Active</span></td></tr>
+          <tr><td>Node group</td><td class="mono">kube-news-dev-default</td>
+              <td>2× <code>t3.medium</code> ON_DEMAND, AMI <code>AL2023_x86_64_STANDARD</code> 1.36.2-20260801, disco 20&nbsp;GB. Escala 2–3, <code>maxUnavailable 1</code>.</td>
+              <td><span class="chip chip-ok">Active</span> sem issues</td></tr>
+          <tr><td>Nós</td><td class="mono">ip-10-10-45-60<br>ip-10-10-63-190</td>
+              <td>us-east-1a e us-east-1b. Alocável por nó: 1930m CPU, 3293Mi memória, 17 pods.</td>
+              <td><span class="chip chip-ok">Ready</span></td></tr>
+          <tr><td>Rede</td><td class="mono">vpc-0dc4d0ba9049e57a2</td>
+              <td>2 subnets privadas (uma por AZ) para control plane e nós. <strong>1 NAT gateway</strong> compartilhado, em subnet pública de uma AZ só.</td>
+              <td><span class="chip chip-warn">SPOF de egress</span></td></tr>
+          <tr><td>CNI / rede de pods</td><td class="mono">amazon-k8s-cni v1.21.2</td>
+              <td>DaemonSet <code>aws-node</code> 2/2, com <code>aws-network-policy-agent</code> v1.3.5. IPs de pod vindos da própria VPC.</td>
+              <td><span class="chip chip-ok">2/2</span></td></tr>
+          <tr><td>DNS</td><td class="mono">coredns v1.14.2</td>
+              <td>2 réplicas, com PodDisruptionBudget (<code>maxUnavailable 1</code>) — o único PDB do cluster.</td>
+              <td><span class="chip chip-ok">2/2</span></td></tr>
+          <tr><td>Registry</td><td class="mono">ECR kube-news</td>
+              <td>Tags <code>IMMUTABLE</code>, scan on push, AES256, lifecycle mantendo 10 imagens. Tag <code>v01</code> publicada (~55&nbsp;MB).</td>
+              <td><span class="chip chip-ok">Ok</span></td></tr>
+          <tr><td>Borda</td><td class="mono">Service kube-news</td>
+              <td>NLB internet-facing, <code>80 → 31076</code>, resolvendo em 52.1.217.72 e 35.173.225.183.</td>
+              <td><span class="chip chip-ok">200 em /</span></td></tr>
+          <tr><td>Armazenamento</td><td class="mono">StorageClass gp2</td>
+              <td>Provisioner <code>kubernetes.io/aws-ebs</code> (in-tree). Nenhum driver CSI instalado, nenhum PVC no cluster. Os discos dos nós são gp3, criados pelo node group.</td>
+              <td><span class="chip chip-crit">Não funcional</span></td></tr>
+          <tr><td>Addons EKS</td><td class="mono">—</td>
+              <td><code>list-addons</code> retorna vazio: vpc-cni, coredns e kube-proxy rodam como componentes autogeridos, fora do ciclo de addon gerenciado.</td>
+              <td><span class="chip chip-warn">Nenhum</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>Saúde das aplicações <span class="count">5 workloads</span></h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Workload</th><th>Namespace</th><th class="num">Pronto</th><th class="num">Restarts</th><th>Probes</th><th>Estado</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">kube-news</td><td class="mono">kube-news</td><td class="num">2/2</td><td class="num">2</td>
+              <td>startup, liveness <code>/health</code>, readiness <code>/ready</code></td><td><span class="chip chip-warn">Instável</span></td></tr>
+          <tr><td class="mono">postgres</td><td class="mono">kube-news</td><td class="num">1/1</td><td class="num">0</td>
+              <td><code>pg_isready</code> + <code>SELECT 1</code> na readiness</td><td><span class="chip chip-warn">Sem persistência</span></td></tr>
+          <tr><td class="mono">coredns</td><td class="mono">kube-system</td><td class="num">2/2</td><td class="num">0</td>
+              <td>padrão EKS</td><td><span class="chip chip-ok">Saudável</span></td></tr>
+          <tr><td class="mono">aws-node</td><td class="mono">kube-system</td><td class="num">2/2</td><td class="num">0</td>
+              <td>padrão EKS</td><td><span class="chip chip-ok">Saudável</span></td></tr>
+          <tr><td class="mono">kube-proxy</td><td class="mono">kube-system</td><td class="num">2/2</td><td class="num">0</td>
+              <td>padrão EKS</td><td><span class="chip chip-ok">Saudável</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Consumo declarado por nó</h3>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Nó</th><th class="num">Pods</th><th class="num">CPU req</th><th class="num">CPU lim</th><th class="num">Mem req</th><th class="num">Mem lim</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">ip-10-10-45-60 <span class="chip chip-info">1a</span></td><td class="num">5 / 17</td>
+              <td class="num">450m / 1930m</td><td class="num">500m</td><td class="num">396Mi / 3293Mi</td><td class="num">596Mi</td></tr>
+          <tr><td class="mono">ip-10-10-63-190 <span class="chip chip-info">1b</span></td><td class="num">4 / 17</td>
+              <td class="num">350m / 1930m</td><td class="num">1000m</td><td class="num">768Mi / 3293Mi</td><td class="num">768Mi</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="footnote">
+      Reservas folgadas — nenhum nó passa de 25% de CPU ou memória requisitada. São números
+      <em>declarados</em>, não medidos: sem metrics-server o cluster não tem uso real (achado&nbsp;06).
+    </p>
+  </section>
+
+  <section>
+    <h2>O que não está funcionando <span class="count">3 críticos</span></h2>
+    <div class="findings">
+
+      <div class="finding">
+        <div class="finding-id">01</div>
+        <div class="finding-head"><span class="chip chip-crit">Crítico</span><h3>Endpoints de sabotagem abertos na internet</h3></div>
+        <div class="finding-body"><p>
+          <code>PUT /unhealth</code> e <code>PUT /unreadyfor/:seconds</code> são rotas reais da aplicação,
+          servidas pelo mesmo router público, sem autenticação, através de um NLB internet-facing.
+          O primeiro flipa um booleano global que faz o middleware devolver 500 para <em>toda</em> requisição
+          daquele pod, incluindo a liveness; o segundo tira o pod do Service pelo tempo que o chamador escolher.
+          Qualquer pessoa com o hostname do NLB derruba uma réplica com um comando.
+        </p></div>
+        <div class="evidence">src/system-life.js:30,36 · middleware global em src/server.js:22</div>
+      </div>
+
+      <div class="finding">
+        <div class="finding-id">02</div>
+        <div class="finding-head"><span class="chip chip-crit">Crítico</span><h3>Um POST malformado mata o processo</h3></div>
+        <div class="finding-body">
+          <p>
+            <code>POST /api/post</code> itera <code>req.body.artigos</code> sem validar. Sem o campo, o
+            <code>for…of</code> estoura dentro de uma rota async sem <code>catch</code> — no Node 20 a promise
+            rejeitada derruba o processo inteiro. Não é teoria: os 2 restarts do pod <code>n7fns</code> nesta
+            janela são exatamente os 2 requests malformados da verificação de hoje, um para um.
+          </p>
+          <p>
+            Hoje o kubelet reinicia e o serviço se recupera. Em rajada, o mesmo request vira
+            <code>CrashLoopBackOff</code> nas duas réplicas ao mesmo tempo.
+          </p>
+        </div>
+        <div class="evidence">src/server.js:58 · Warning BackOff ×3 em kube-news-66b75d987c-n7fns</div>
+      </div>
+
+      <div class="finding">
+        <div class="finding-id">03</div>
+        <div class="finding-head"><span class="chip chip-crit">Crítico</span><h3>Banco sem persistência, e sem como ganhar uma</h3></div>
+        <div class="finding-body"><p>
+          O Postgres é um Deployment sem volume: os dados vivem na camada gravável do container e somem
+          em qualquer restart, rollout ou reagendamento. Isso é deliberado e está documentado no manifesto —
+          mas o caminho de saída está bloqueado: a única StorageClass usa o provisioner in-tree
+          <code>kubernetes.io/aws-ebs</code>, removido do Kubernetes há várias versões, e não há
+          EBS CSI driver instalado. Um PVC criado hoje fica <code>Pending</code> para sempre.
+        </p></div>
+        <div class="evidence">k8s/kube-news.yaml:18-20 · storageclass/gp2 · nenhum pod ebs-csi em kube-system</div>
+      </div>
+
+      <div class="finding">
+        <div class="finding-id">04</div>
+        <div class="finding-head"><span class="chip chip-warn">Médio</span><h3>Readiness que não sabe do banco</h3></div>
+        <div class="finding-body"><p>
+          <code>/ready</code> compara dois timestamps e <code>/health</code> devolve o hostname — nenhum dos
+          dois toca no Postgres. Com o banco fora, os pods continuam <code>Ready</code>, seguem no Service e o
+          NLB continua mandando tráfego que vai falhar. A readiness do Postgres, essa sim, faz
+          <code>SELECT 1</code> de verdade: o padrão certo está no cluster, só não na aplicação.
+        </p></div>
+        <div class="evidence">src/system-life.js:7-28</div>
+      </div>
+
+      <div class="finding">
+        <div class="finding-id">05</div>
+        <div class="finding-head"><span class="chip chip-warn">Médio</span><h3>Nada garante que as réplicas fiquem separadas</h3></div>
+        <div class="finding-body"><p>
+          As duas réplicas de <code>kube-news</code> estão em nós e AZs diferentes — por sorte do escalonador,
+          não por regra: não há <code>topologySpreadConstraints</code> nem anti-afinidade. Também não há
+          PodDisruptionBudget: um <code>drain</code> durante upgrade de nó pode remover as duas ao mesmo tempo.
+          O <code>coredns</code> tem PDB; a aplicação, não.
+        </p></div>
+        <div class="evidence">nenhum pdb em kube-news · deployment sem regras de spread</div>
+      </div>
+
+      <div class="finding">
+        <div class="finding-id">06</div>
+        <div class="finding-head"><span class="chip chip-warn">Médio</span><h3>Cluster sem telemetria de uso</h3></div>
+        <div class="finding-body"><p>
+          A API <code>metrics.k8s.io</code> não está registrada: <code>kubectl top</code> falha e nenhum HPA
+          funcionaria. Os limites atuais (500m CPU / 256Mi para a aplicação) foram escritos como ponto de
+          partida e não têm como ser calibrados — 256Mi de teto para Node com Express e Sequelize é o tipo de
+          número que só se descobre errado via <code>OOMKilled</code>.
+        </p></div>
+        <div class="evidence">kubectl top nodes → "Metrics API not available"</div>
+      </div>
+
+      <div class="finding">
+        <div class="finding-id">07</div>
+        <div class="finding-head"><span class="chip chip-warn">Médio</span><h3>Logs do control plane totalmente desligados</h3></div>
+        <div class="finding-body"><p>
+          Os cinco tipos (<code>api</code>, <code>audit</code>, <code>authenticator</code>,
+          <code>controllerManager</code>, <code>scheduler</code>) estão desabilitados. Não há trilha de
+          auditoria: quem aplicou o quê, e quando, não é uma pergunta respondível neste cluster hoje.
+        </p></div>
+        <div class="evidence">describe-cluster → logging.clusterLogging[0].enabled = false</div>
+      </div>
+
+      <div class="finding">
+        <div class="finding-id">08</div>
+        <div class="finding-head"><span class="chip chip-warn">Médio</span><h3>Componentes de sistema fora do ciclo de addon gerenciado</h3></div>
+        <div class="finding-body"><p>
+          <code>list-addons</code> volta vazio. vpc-cni, coredns e kube-proxy rodam nas versões que vieram
+          com o cluster e não recebem atualização gerenciada — cada upgrade vira trabalho manual, e a
+          compatibilidade com a próxima versão do Kubernetes passa a ser responsabilidade de quem lembrar.
+        </p></div>
+        <div class="evidence">aws eks list-addons → { "addons": [] }</div>
+      </div>
+
+      <div class="finding">
+        <div class="finding-id">09</div>
+        <div class="finding-head"><span class="chip chip-info">Baixo</span><h3>NAT gateway único</h3></div>
+        <div class="finding-body"><p>
+          Todo o egress dos nós passa por um NAT em uma AZ só. É uma escolha consciente e anotada em
+          <code>terraform.tfvars</code> (~US$&nbsp;33/mês em vez de dois) e adequada para dev — vale registrar
+          que em prod ela precisa mudar, já que a AZ do NAT indisponível derruba o egress das duas.
+        </p></div>
+        <div class="evidence">terraform.tfvars:8 single_nat_gateway = true</div>
+      </div>
+
+      <div class="finding">
+        <div class="finding-id">10</div>
+        <div class="finding-head"><span class="chip chip-info">Baixo</span><h3>Secrets sem envelope encryption</h3></div>
+        <div class="finding-body"><p>
+          O cluster não tem <code>encryptionConfig</code>: os Secrets ficam com a criptografia padrão do etcd
+          gerenciado, sem chave KMS própria. Para um lab é aceitável; é uma decisão que fica mais cara de
+          tomar depois, porque exige recriar o cluster em algumas configurações.
+        </p></div>
+        <div class="evidence">describe-cluster → encryptionConfig ausente</div>
+      </div>
+
+      <div class="finding">
+        <div class="finding-id">11</div>
+        <div class="finding-head"><span class="chip chip-info">Baixo</span><h3>Sem elasticidade automática</h3></div>
+        <div class="finding-body"><p>
+          O node group vai de 2 a 3 nós, mas não há Cluster Autoscaler nem Karpenter: o terceiro nó só
+          aparece se alguém mexer no <code>desired_size</code>. A folga de 1 existe para o rolling update do
+          EKS, não para absorver carga.
+        </p></div>
+        <div class="evidence">nenhum deployment de autoscaler em kube-system</div>
+      </div>
+
+    </div>
+  </section>
+
+  <section>
+    <h2>Principais eventos de erro</h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Quando</th><th class="num">×</th><th>Razão</th><th>Objeto</th><th>Leitura</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">~2 min</td><td class="num">3</td><td class="mono">BackOff</td>
+              <td class="mono">kube-news-66b75d987c-n7fns</td>
+              <td><span class="chip chip-crit">Real</span> Container <code>web</code> reiniciado após crash — achado&nbsp;02.</td></tr>
+          <tr><td class="mono">~3 min</td><td class="num">2</td><td class="mono">Unhealthy</td>
+              <td class="mono">pods kube-news (novos)</td>
+              <td><span class="chip chip-ok">Esperado</span> Startup probe falha uma vez enquanto o Express sobe. É exatamente o que a startupProbe existe para cobrir.</td></tr>
+          <tr><td class="mono">25–28 min</td><td class="num">216</td><td class="mono">ErrImagePull / ImagePullBackOff</td>
+              <td class="mono">kube-news-5d57c8fc6f-*</td>
+              <td><span class="chip chip-info">Resolvido</span> Repositório ECR não existia. Criado e imagem publicada hoje; ReplicaSet antigo zerado.</td></tr>
+          <tr><td class="mono">28 min</td><td class="num">1</td><td class="mono">Unhealthy</td>
+              <td class="mono">postgres-957c79558-2mj8r</td>
+              <td><span class="chip chip-ok">Esperado</span> Startup probe durante o <code>initdb</code> da primeira subida.</td></tr>
+          <tr><td class="mono">39–43 min</td><td class="num">50</td><td class="mono">FailedScheduling</td>
+              <td class="mono">coredns-6978bdb969-*</td>
+              <td><span class="chip chip-ok">Bootstrap</span> CoreDNS agendado antes de existir nó pronto. Some sozinho quando o node group entra.</td></tr>
+          <tr><td class="mono">39–40 min</td><td class="num">2</td><td class="mono">InvalidDiskCapacity</td>
+              <td class="mono">ambos os nós</td>
+              <td><span class="chip chip-ok">Ruído</span> Mensagem conhecida do kubelet no boot da AL2023, sem efeito.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="footnote">
+      Fora esses, nenhum evento de Warning no cluster. Não há <code>OOMKilled</code>, <code>Evicted</code>,
+      <code>FailedMount</code> nem <code>NodeNotReady</code> em toda a janela retida.
+    </p>
+  </section>
+
+  <section>
+    <h2>Condição geral</h2>
+    <p>
+      <strong>A plataforma está saudável; a aplicação é que é frágil.</strong> Control plane <code>ACTIVE</code>,
+      node group sem issues, dois nós <code>Ready</code> com <code>MemoryPressure</code>,
+      <code>DiskPressure</code> e <code>PIDPressure</code> todos em <code>False</code>, DNS e CNI completos,
+      folga de sobra em CPU e memória, e o endpoint público da API restrito a um único <code>/32</code> —
+      um detalhe que muito cluster de produção não acerta.
+    </p>
+    <p>
+      O que puxa a nota para baixo se concentra em duas frentes. A primeira é a superfície exposta: um NLB
+      internet-facing serve rotas que desligam a saúde do pod e uma rota que derruba o processo com um JSON
+      incompleto. A segunda é a ausência das peças que tornam um cluster operável ao longo do tempo — métricas,
+      logs de auditoria, driver de volume, addons gerenciados. Nenhuma delas dói hoje, e todas doem no primeiro
+      incidente.
+    </p>
+    <p>
+      Para um ambiente <code>dev</code> de laboratório, o estado é adequado. O trecho entre isto e algo que
+      recebe tráfego real é curto, mas passa obrigatoriamente pelos três achados críticos.
+    </p>
+  </section>
+
+  <section>
+    <h2>Sugestões de melhoria <span class="count">por ordem de retorno</span></h2>
+    <ol class="fixes">
+      <li>
+        <div class="fix-head"><span class="chip chip-crit">Agora</span><span class="fix-title">Tirar as rotas de sabotagem da borda</span></div>
+        <div class="fix-body">Remover <code>PUT /unhealth</code> e <code>/unreadyfor</code>, ou trancá-las atrás de uma flag
+          desligada por padrão. São ferramentas de demonstração de probe; não pertencem a um endpoint público.</div>
+      </li>
+      <li>
+        <div class="fix-head"><span class="chip chip-crit">Agora</span><span class="fix-title">Validar o corpo do POST e blindar o processo</span></div>
+        <div class="fix-body">Checar <code>Array.isArray(req.body.artigos)</code> e responder 400, envolver a rota async em
+          tratamento de erro. Uma requisição malformada deve virar um 400, nunca um pod reiniciado.</div>
+      </li>
+      <li>
+        <div class="fix-head"><span class="chip chip-crit">Agora</span><span class="fix-title">Instalar o EBS CSI driver e migrar o Postgres</span></div>
+        <div class="fix-body">Sem ele nenhum volume funciona. Com ele, o Postgres vira StatefulSet com PVC e uma StorageClass
+          <code>gp3</code> — e o banco para de zerar a cada rollout. Cabe como módulo Terraform novo, com IRSA
+          sobre o OIDC que o cluster já expõe.</div>
+      </li>
+      <li>
+        <div class="fix-head"><span class="chip chip-warn">Em seguida</span><span class="fix-title">Fazer a readiness perguntar pelo banco</span></div>
+        <div class="fix-body">Um <code>SELECT 1</code> em <code>/ready</code>, mantendo <code>/health</code> só sobre o processo.
+          É o mesmo par de semânticas que o Postgres já usa neste cluster — copiar o padrão de casa.</div>
+      </li>
+      <li>
+        <div class="fix-head"><span class="chip chip-warn">Em seguida</span><span class="fix-title">Instalar o metrics-server</span></div>
+        <div class="fix-body">Destrava <code>kubectl top</code> e HPA, e transforma os limites atuais de chute em número calibrado.
+          É pré-requisito de qualquer conversa sobre escala.</div>
+      </li>
+      <li>
+        <div class="fix-head"><span class="chip chip-warn">Em seguida</span><span class="fix-title">PDB e spread para a aplicação</span></div>
+        <div class="fix-body"><code>minAvailable: 1</code> mais um <code>topologySpreadConstraint</code> por zona: a distribuição
+          entre AZs vira garantia em vez de coincidência, e o upgrade de nó deixa de poder derrubar as duas.</div>
+      </li>
+      <li>
+        <div class="fix-head"><span class="chip chip-warn">Em seguida</span><span class="fix-title">Ligar audit e api nos logs do control plane</span></div>
+        <div class="fix-body">Dois tipos já dão trilha útil sem o custo dos cinco. Uma linha no módulo EKS
+          (<code>enabled_cluster_log_types</code>) e um retention no log group.</div>
+      </li>
+      <li>
+        <div class="fix-head"><span class="chip chip-info">Quando der</span><span class="fix-title">Adotar addons gerenciados</span></div>
+        <div class="fix-body">Declarar vpc-cni, coredns, kube-proxy e o EBS CSI como <code>aws_eks_addon</code> no Terraform coloca
+          os quatro no mesmo ciclo de versão do cluster, em vez de deixá-los envelhecer em silêncio.</div>
+      </li>
+      <li>
+        <div class="fix-head"><span class="chip chip-info">Quando der</span><span class="fix-title">Escrever o caminho de prod</span></div>
+        <div class="fix-body">NAT por AZ, endpoint privado, Secrets com KMS e autoscaler. Com a estrutura por pastas que o projeto
+          já usa, isso é uma pasta <code>environments/prod</code> reaproveitando os mesmos módulos — nenhum
+          condicional novo.</div>
+      </li>
+    </ol>
+  </section>
+
+  <footer class="footnote">
+    Coletado por inspeção read-only do cluster (<code>kubectl</code>) e das APIs de EKS, EC2 e ECR, mais
+    leitura do código da aplicação e do Terraform do ambiente <code>dev</code>. Contagens de evento refletem
+    a janela de retenção do etcd no momento da coleta.
+    O custo desta mesma infraestrutura está em <a href="analise-custo.html">analise-custo.html</a>.
+  </footer>
+
+</div>
+</body>
+</html>

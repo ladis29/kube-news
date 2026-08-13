@@ -28,6 +28,11 @@ output "private_subnet_ids" {
   description = "Subnets privadas dos worker nodes."
 }
 
+output "ecr_repository_url" {
+  value       = module.ecr.repository_url
+  description = "Repositório de imagens da aplicação; usado no docker tag/push."
+}
+
 output "kubeconfig_command" {
   value       = "aws eks update-kubeconfig --name ${module.eks.cluster_name} --region ${var.region}"
   description = "Comando para configurar o kubectl neste cluster."

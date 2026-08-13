@@ -19,6 +19,16 @@ module "network" {
   tags               = local.tags
 }
 
+module "ecr" {
+  source = "../../modules/ecr"
+
+  # Sem sufixo de ambiente de propósito: "kube-news" é o nome que
+  # k8s/kube-news.yaml já referencia na imagem do Deployment.
+  repository_name = var.project
+
+  tags = local.tags
+}
+
 module "eks" {
   source = "../../modules/eks"
 
