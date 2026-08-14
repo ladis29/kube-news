@@ -1,0 +1,50 @@
+# Ambiente de desenvolvimento local. A imagem é a mesma que vai para o ECR/EKS —
+# o que muda aqui é só a orquestração e o volume do banco.
+#
+#   docker compose up -d          sobe tudo
+#   docker compose down -v        derruba e apaga o volume
+
+services:
+  app:
+    build:
+      context: ./src
+    ports:
+      - "8080:8080"
+    environment:
+      # Os nomes precisam bater exatamente com o que src/models/post.js lê.
+      DB_HOST: db          # nome do serviço; dentro do container, localhost é o próprio container
+      DB_PORT: 5432
+      DB_DATABASE: kubedevnews
+      DB_USERNAME: kubedevnews
+      DB_PASSWORD: "Pg#123"
+      DB_SSL_REQUIRE: "false"
+      # DB_BOOT_RETRY: "false"   # descomente para reproduzir o Problema 5 do runbook
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: kubedevnews
+      POSTGRES_USER: kubedevnews
+      POSTGRES_PASSWORD: "Pg#123"
+    volumes:
+      # Postgres 18+ quer o mount em /var/lib/postgresql, não em .../data: o PGDATA passou
+      # a ser um subdiretório por major (/var/lib/postgresql/18/docker). Montar em .../data
+      # faz a imagem recusar a subir.
+      - db-data:/var/lib/postgresql
+    # A porta não é publicada no host: colidiria com um Postgres local e exporia o banco
+    # à máquina inteira. A rede do compose basta.
+    healthcheck:
+      # -U e -d são obrigatórios: um pg_isready pelado responde "pronto" antes de o banco
+      # nomeado existir, e a app conecta recebendo "database does not exist".
+      test: ["CMD-SHELL", "pg_isready -U kubedevnews -d kubedevnews"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  db-data:

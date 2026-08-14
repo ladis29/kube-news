@@ -82,7 +82,7 @@ os scripts ainda apontam para esses caminhos — isso é esperado, não é bug. 
 mantenha os caminhos que `docs/runbook-deploy.md` e `scripts/destruir-tudo.sh` esperam:
 `terraform/environments/dev/`, `k8s/kube-news.yaml`, `src/Dockerfile` (contexto de build `src/`).
 
-`docs/runbook-deploy.md` é a fonte de verdade do deploy em EKS e registra 12 modos de falha
+`docs/runbook-deploy.md` é a fonte de verdade do deploy em EKS e registra 13 modos de falha
 reais (Classic LB provisionado no lugar de NLB; `kubectl apply` sobrescrevendo o Secret do
 banco; `DependencyViolation` no `terraform destroy` por causa das ENIs do balanceador).
 **Consulte antes de mexer em deploy** e atualize quando um passo mudar.

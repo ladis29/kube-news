@@ -1,6 +1,7 @@
 var express = require('express');
 var router = express.Router();
 const os = require('os')
+const models = require('./models/post')
 
 let isHealth = true;
 let readTime = new Date(Date.now());
@@ -8,15 +9,23 @@ let isRead = () => {
     return readTime < new Date(Date.now());
 };
 
-router.get('/ready', (req, res) => {
-   
-    if (isRead()) {
-        res.statusCode = 200;
-        return res.send('Ok');
-    } else {
+// Readiness = "posso receber tráfego". Duas condições: o timer de caos (unreadyfor) e o
+// banco alcançável — sem banco a app responde, mas erra em '/' e '/post'.
+// Liveness (/health) continua respondendo só "o processo está vivo".
+router.get('/ready', async (req, res) => {
+
+    if (!isRead()) {
         res.statusCode = 500;
         return res.send('');
-    }   
+    }
+
+    if (!await models.isDatabaseReady()) {
+        res.statusCode = 500;
+        return res.send('');
+    }
+
+    res.statusCode = 200;
+    return res.send('Ok');
 });
 
 router.get('/health', (req, res) => {

@@ -1,0 +1,9 @@
+# Copie para local.auto.tfvars (que o .gitignore já ignora) e ajuste o CIDR.
+#
+#   cp local.auto.tfvars.example local.auto.tfvars
+#   curl -s https://checkip.amazonaws.com     # o seu IP público agora
+#
+# Quando seu IP mudar (troca de rede, reconexão do provedor), o kubectl passa a travar
+# até timeout sem mensagem útil — é o Problema 1 do runbook. Atualize aqui e reaplique.
+
+public_access_cidrs = ["203.0.113.10/32"]

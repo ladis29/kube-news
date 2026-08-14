@@ -78,6 +78,17 @@ app.get('/', async (req, res) => {
 });
 
 models.initDatabase();
-app.listen(8080);
+const servidor = app.listen(8080);
 
 console.log('Aplicação rodando na porta 8080');
+
+// O processo é PID 1 dentro do container, e o kernel não aplica disposição padrão de sinal
+// ao PID 1: sem este handler o SIGTERM é ignorado, o orquestrador espera o tempo limite
+// inteiro e mata com SIGKILL — 10s em todo `compose stop`, 30s em todo rollout no cluster.
+// Exec form no CMD resolve o repasse do sinal; o tratamento é aqui.
+['SIGTERM', 'SIGINT'].forEach((sinal) => {
+    process.on(sinal, () => {
+        console.log(`${sinal} recebido, encerrando`);
+        servidor.close(() => process.exit(0));
+    });
+});

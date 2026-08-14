@@ -1,0 +1,21 @@
+# Primeiro por um motivo: sem esta linha o node_modules do host entra no contexto e
+# sobrescreve o que foi instalado na imagem — binário glibc quebra no Alpine (musl).
+node_modules
+npm-debug.log*
+
+.git
+.gitignore
+
+.env
+.env.*
+
+Dockerfile
+.dockerignore
+docker-compose.yml
+docker-compose.*.yml
+
+*.md
+*.http
+.vscode
+.idea
+coverage

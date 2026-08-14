@@ -31,6 +31,35 @@ da sua máquina dentro de `public_access_cidrs` do cluster.
 
 ## 2. Passo a passo
 
+### 2.0 Provisionar a infraestrutura (uma vez por ambiente)
+
+O state fica em S3 com lock nativo (`use_lockfile`, sem tabela DynamoDB). O bucket precisa
+existir **antes** do primeiro `init` — é o ovo e a galinha do backend remoto, e por isso ele é
+criado por CLI, fora do Terraform. Os comandos estão no cabeçalho de
+`terraform/environments/dev/backend.tf`.
+
+```bash
+./scripts/verificar-convencoes-tf.sh   # somente leitura: módulos locais, sem workspaces
+
+cd terraform/environments/dev
+cp local.auto.tfvars.example local.auto.tfvars   # e ajuste com o seu IP público
+terraform init
+terraform plan       # 22 recursos: VPC, subnets, NAT, IGW, cluster, nodegroup, IAM
+terraform apply
+```
+
+`public_access_cidrs` não tem default e recusa `0.0.0.0/0` — esquecer falha o plan em vez de
+abrir a API do cluster para a internet (Problemas 1 e 12).
+
+O **ECR não é gerenciado pelo Terraform** de propósito: ele guarda as imagens e precisa
+sobreviver a um `destroy` do cluster. Criação no passo 2.3, remoção na etapa 4 do
+`scripts/destruir-tudo.sh`.
+
+`scripts/verificar-convencoes-tf.sh` confere duas convenções que quebram caro e em silêncio:
+todo módulo vem de `../../modules/` (nada de registry ou Git) e nenhum ambiente é selecionado
+por `terraform workspace` — ambiente aqui é pasta. Ele não roda `terraform` nem toca no state,
+então pode rodar a qualquer momento.
+
 ### 2.1 Registrar o cluster no kubeconfig
 
 ```bash
@@ -43,8 +72,12 @@ Os nodes precisam aparecer `Ready`. Se o comando travar até timeout, veja o **P
 ### 2.2 Buildar a imagem
 
 ```bash
-docker build -t kube-news:v01 -f src/Dockerfile src/
+docker buildx build --platform linux/amd64 -t kube-news:v01 -f src/Dockerfile src/ --load
 ```
+
+`--platform linux/amd64` porque os nodes são `t3.medium`, ou seja, amd64: sem fixar a
+arquitetura, um build em Apple Silicon gera imagem arm64 que sobe local e falha no cluster
+(**Problema 9**).
 
 O contexto de build é `src/`, não a raiz — é lá que estão `package.json` e o `Dockerfile`.
 
@@ -348,6 +381,20 @@ precisa existir *antes* do processo iniciar é um `initContainer`, e o manifesto
 
 **Regra para lembrar:** boot lento é `startupProbe`; boot que morre é `initContainer`.
 
+> **Mudou (2026-08-13).** `initDatabase()` passou a tratar a rejeição e tentar reconectar com
+> backoff exponencial (teto de 30s, tentativas infinitas). O boot deixou de morrer: sem banco, a
+> aplicação **espera**. Duas consequências:
+>
+> - Este sintoma não aparece mais no caminho normal. Para reproduzi-lo em aula, suba com
+>   `DB_BOOT_RETRY=false` — a rejeição volta a ser não tratada e o processo morre como antes.
+> - O `initContainer` `wait-postgres` continua justificado, mas agora por outro motivo: sem ele o
+>   pod fica `Running` e não `Ready` durante a espera, poluindo o rollout. A regra acima segue
+>   válida como conceito — o que mudou foi qual dos dois casos esta aplicação é.
+>
+> Em compensação, `/ready` passou a refletir o banco (`src/system-life.js`): com o Postgres fora,
+> a aplicação responde `/health` com 200 (o processo está vivo) e `/ready` com 500 (não deve
+> receber tráfego). É a distinção liveness × readiness que o manifesto pressupõe.
+
 **Se aparecer mesmo com o init:** o banco não está subindo. Investigue o Postgres primeiro.
 
 ```bash
@@ -408,7 +455,7 @@ kubectl -n kube-news get endpoints kube-news   # ENDPOINTS: <none>
 **Correção:** publique com tag nova e atualize o manifesto.
 
 ```bash
-docker build -t kube-news:v02 -f src/Dockerfile src/
+docker buildx build --platform linux/amd64 -t kube-news:v02 -f src/Dockerfile src/ --load
 docker tag kube-news:v02 $REG/kube-news:v02
 docker push $REG/kube-news:v02
 ```
@@ -428,9 +475,12 @@ kubectl -n kube-news rollout status deployment/kube-news
 **Sintoma:** o pod entra em `CrashLoopBackOff` e o log traz só `exec format error`.
 
 **Causa:** a imagem foi buildada para uma arquitetura diferente da dos nodes — típico de build
-em Mac Apple Silicon (`arm64`) indo para nodes `t3.medium` (`amd64`).
+em Mac Apple Silicon (`arm64`) indo para nodes `t3.medium` (`amd64`). Sem `--platform`, o
+`docker build` assume a arquitetura da máquina de quem builda, e o erro só aparece no cluster.
 
-**Correção:** builde para a plataforma certa.
+**Correção:** o comando de build do passo 2.2 já fixa `--platform linux/amd64` — este problema
+só alcança quem publicou com um comando antigo, sem a flag. Rebuilde e republique com tag nova
+(a tag anterior é `IMMUTABLE`, veja o **Problema 8**):
 
 ```bash
 docker buildx build --platform linux/amd64 -t kube-news:v02 -f src/Dockerfile src/ --load
@@ -524,6 +574,34 @@ cp local.auto.tfvars.example local.auto.tfvars   # e ajuste o CIDR
 
 Em pipeline, um prompt interativo trava o job até o timeout. `scripts/destruir-tudo.sh` define
 a variável a partir do IP público atual justamente para não depender disso.
+
+---
+
+### Problema 13 — o container demora 10s (ou 30s) para parar e morre com exit 137
+
+**Sintoma:** `docker compose stop app` consome os 10s inteiros de timeout e o container sai com
+`exit code 137` (SIGKILL). No cluster, o mesmo efeito custa os 30s do `terminationGracePeriod`
+em todo rollout, e o pod aparece em `Terminating` por meia dúzia de ciclos de probe.
+
+**Causa:** o processo é **PID 1** dentro do container, e o kernel não aplica disposição padrão
+de sinal ao PID 1 — um sinal sem handler explícito é simplesmente ignorado. `app.listen(8080)`
+sozinho não instala nada, então o SIGTERM não tem efeito e o orquestrador acaba recorrendo ao
+SIGKILL. O `CMD` em exec form chamando `node` direto (em vez de `npm start`) resolve o
+**repasse** do sinal; o **tratamento** é outra coisa e mora na aplicação.
+
+**Correção:** já aplicada em `src/server.js` — o retorno de `app.listen` é guardado e
+`SIGTERM`/`SIGINT` fecham o servidor:
+
+```js
+const servidor = app.listen(8080);
+['SIGTERM', 'SIGINT'].forEach((sinal) => {
+    process.on(sinal, () => servidor.close(() => process.exit(0)));
+});
+```
+
+Confira com `time docker compose stop app`: a parada passa a ser de frações de segundo, com
+exit code 0. Esta foi a única divergência entre a spec e o comportamento real encontrada na
+verificação local da change `plataforma-kube-news`.
 
 ---
 
